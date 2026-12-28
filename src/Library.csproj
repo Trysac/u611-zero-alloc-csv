@@ -1,0 +1,24 @@
+<!-- Factory-owned file: agents must not edit it. Dependencies are added by the factory
+     (its scripts/AddDependency tool) at exact versions; shared settings live in
+     Directory.Build.props. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>Trysac.ZeroAllocCsv</AssemblyName>
+    <RootNamespace>Trysac.ZeroAllocCsv</RootNamespace>
+    <PackageId>Trysac.ZeroAllocCsv</PackageId>
+    <Version>0.1.0</Version>
+    <Description>CSV reader and writer for .NET over Span and pipelines, following RFC 4180, with no heap allocation per row and typed access</Description>
+    <Authors>Miguel Gomez</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Trysac/u611-zero-alloc-csv</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Trysac/u611-zero-alloc-csv</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>
