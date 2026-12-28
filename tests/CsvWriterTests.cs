@@ -30,19 +30,28 @@ public sealed class CsvWriterTests
         Assert.Contains("field too long", ex.Message);
     }
 
-    [Fact]
-    public void EncodedFieldLengthIsLimitedSoWhatIsWrittenReadsBack()
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("a,b")]
+    [InlineData("a\"b")]
+    [InlineData("\"\"\"")]
+    public void FieldOfExactlyTheMaximumLengthIsWrittenAndReadsBack(string value)
     {
-        // "a,b" is 3 chars but is written as "a,b" (5 chars), which CsvReader rejects at MaxFieldLength 3.
-        var options = new CsvOptions { MaxFieldLength = 3 };
-        var ex = Assert.Throws<CsvFormatException>(() => TestData.Write(w => w.WriteField("a,b"), options));
-        Assert.Contains("field too long", ex.Message);
-        // "a\"" encodes to 5 chars as well; the formula prefix adds one more.
-        Assert.Throws<CsvFormatException>(() => TestData.Write(w => w.WriteField("a\""), options));
-        var on = new CsvOptions { MaxFieldLength = 3, EscapeFormulas = true };
-        Assert.Throws<CsvFormatException>(() => TestData.Write(w => w.WriteField("=ab"), on));
-        // Unquoted, unescaped text of exactly MaxFieldLength is still accepted.
-        Assert.Equal("abc", TestData.Write(w => w.WriteField("abc"), options));
+        // The quotes added around or inside the field do not count, in the writer or in the reader.
+        var options = new CsvOptions { HasHeader = false, MaxFieldLength = 3 };
+        var text = TestData.Write(w => w.WriteField(value), options);
+        Assert.Equal(value, TestData.ReadText(text, options)[0][0]);
+    }
+
+    [Fact]
+    public void FormulaPrefixCountsTowardsTheFieldLength()
+    {
+        // The apostrophe becomes part of the field, so "=ab" is 4 chars for CsvReader.
+        var options = new CsvOptions { HasHeader = false, MaxFieldLength = 3, EscapeFormulas = true };
+        var ex = Assert.Throws<CsvFormatException>(() => TestData.Write(w => w.WriteField("=ab"), options));
+        Assert.Equal("field_too_long", ex.Code);
+        var text = TestData.Write(w => w.WriteField("=a"), options);
+        Assert.Equal("'=a", TestData.ReadText(text, options)[0][0]);
     }
 
     [Fact]

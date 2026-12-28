@@ -41,22 +41,14 @@ public sealed class CsvWriter : IDisposable
 
     /// <summary>Writes one field, quoting it when needed.</summary>
     /// <param name="value">The field text.</param>
-    /// <exception cref="CsvFormatException">The field is longer than <see cref="CsvOptions.MaxFieldLength"/> or is not valid UTF-16.</exception>
+    /// <exception cref="CsvFormatException">The field, with its formula prefix if any, is longer than <see cref="CsvOptions.MaxFieldLength"/> or is not valid UTF-16.</exception>
     public void WriteField(ReadOnlySpan<char> value)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var formula = _options.EscapeFormulas && value.Length > 0 && value[0] is '=' or '+' or '-' or '@';
         var quote = value.IndexOfAny(_special) >= 0;
-        // The limit is on the encoded field, as CsvReader counts it: quotes, doubled quotes and the formula prefix included.
-        var encoded = value.Length + (formula ? 1 : 0) + (quote ? 2 : 0);
-        foreach (var c in value)
-        {
-            if (c == '"')
-            {
-                encoded++;
-            }
-        }
-        if (encoded > _options.MaxFieldLength)
+        // CsvReader counts the text of the field without its quotes, so only the formula prefix adds to the length.
+        if (value.Length + (formula ? 1 : 0) > _options.MaxFieldLength)
         {
             throw Fail("field_too_long", "field too long");
         }
