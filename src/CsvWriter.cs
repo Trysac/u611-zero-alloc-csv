@@ -45,7 +45,18 @@ public sealed class CsvWriter : IDisposable
     public void WriteField(ReadOnlySpan<char> value)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (value.Length > _options.MaxFieldLength)
+        var formula = _options.EscapeFormulas && value.Length > 0 && value[0] is '=' or '+' or '-' or '@';
+        var quote = value.IndexOfAny(_special) >= 0;
+        // The limit is on the encoded field, as CsvReader counts it: quotes, doubled quotes and the formula prefix included.
+        var encoded = value.Length + (formula ? 1 : 0) + (quote ? 2 : 0);
+        foreach (var c in value)
+        {
+            if (c == '"')
+            {
+                encoded++;
+            }
+        }
+        if (encoded > _options.MaxFieldLength)
         {
             throw Fail("field_too_long", "field too long");
         }
@@ -53,8 +64,6 @@ public sealed class CsvWriter : IDisposable
         {
             Put(_options.Delimiter);
         }
-        var formula = _options.EscapeFormulas && value.Length > 0 && value[0] is '=' or '+' or '-' or '@';
-        var quote = value.IndexOfAny(_special) >= 0;
         if (quote)
         {
             Put('"');

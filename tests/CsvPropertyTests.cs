@@ -1,42 +1,20 @@
 using System.Text;
+using FsCheck;
 using FsCheck.Xunit;
 
 namespace Trysac.ZeroAllocCsv.Tests;
 
 public sealed class CsvPropertyTests
 {
-    private static readonly string[] Tokens = ["a", "b", " ", ",", "\"", "\r", "\n", "=", "\u00e9", "\U0001F600"];
+    // Single UTF-16 code units only: arbitrary strings can hold lone surrogates, which the writer rejects.
+    private static readonly char[] Alphabet = ['a', 'b', ' ', ',', '"', '\r', '\n', '=', '-', '@', '\u00e9', '\u4e2d'];
 
-    private static List<string[]> Table(int seed)
-    {
-        var state = ((uint)seed * 2654435761u) + 88172645u;
-        int Next(int n)
-        {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            return (int)(state % (uint)n);
-        }
+    /// <summary>Maps FsCheck-generated strings onto the alphabet, keeping FsCheck's shrinking of tables.</summary>
+    private static string Sanitize(string s) =>
+        new(s.Select(c => Alphabet[c % Alphabet.Length]).ToArray());
 
-        var rows = new List<string[]>();
-        var rowCount = 1 + Next(5);
-        for (var r = 0; r < rowCount; r++)
-        {
-            var fields = new string[1 + Next(4)];
-            for (var f = 0; f < fields.Length; f++)
-            {
-                var sb = new StringBuilder();
-                var tokens = Next(7);
-                for (var t = 0; t < tokens; t++)
-                {
-                    sb.Append(Tokens[Next(Tokens.Length)]);
-                }
-                fields[f] = sb.ToString();
-            }
-            rows.Add(fields);
-        }
-        return rows;
-    }
+    private static List<string[]> Table(NonEmptyArray<NonEmptyArray<string>> input) =>
+        input.Get.Select(row => row.Get.Select(Sanitize).ToArray()).ToList();
 
     /// <summary>A simple, obviously correct parser over strings.</summary>
     private static List<string[]> Oracle(string s)
@@ -106,9 +84,9 @@ public sealed class CsvPropertyTests
     }
 
     [Property(MaxTest = 500)]
-    public bool WritingThenReadingGivesTheSameFields(int seed)
+    public bool WritingThenReadingGivesTheSameFields(NonEmptyArray<NonEmptyArray<string>> input)
     {
-        var table = Table(seed);
+        var table = Table(input);
         var text = TestData.Write(w =>
         {
             foreach (var row in table)
@@ -116,7 +94,7 @@ public sealed class CsvPropertyTests
                 w.WriteRow(row);
             }
         });
-        var options = new CsvOptions { HasHeader = false, AllowRagged = true, BufferSize = 1 + (Math.Abs(seed % 7)) };
+        var options = new CsvOptions { HasHeader = false, AllowRagged = true, BufferSize = 1 + (text.Length % 7) };
         var expected = TestData.Dump(table);
         return expected == TestData.Dump(TestData.ReadText(text, options))
             && expected == TestData.Dump(Oracle(text));

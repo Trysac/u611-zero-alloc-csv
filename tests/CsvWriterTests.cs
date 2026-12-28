@@ -31,6 +31,21 @@ public sealed class CsvWriterTests
     }
 
     [Fact]
+    public void EncodedFieldLengthIsLimitedSoWhatIsWrittenReadsBack()
+    {
+        // "a,b" is 3 chars but is written as "a,b" (5 chars), which CsvReader rejects at MaxFieldLength 3.
+        var options = new CsvOptions { MaxFieldLength = 3 };
+        var ex = Assert.Throws<CsvFormatException>(() => TestData.Write(w => w.WriteField("a,b"), options));
+        Assert.Contains("field too long", ex.Message);
+        // "a\"" encodes to 5 chars as well; the formula prefix adds one more.
+        Assert.Throws<CsvFormatException>(() => TestData.Write(w => w.WriteField("a\""), options));
+        var on = new CsvOptions { MaxFieldLength = 3, EscapeFormulas = true };
+        Assert.Throws<CsvFormatException>(() => TestData.Write(w => w.WriteField("=ab"), on));
+        // Unquoted, unescaped text of exactly MaxFieldLength is still accepted.
+        Assert.Equal("abc", TestData.Write(w => w.WriteField("abc"), options));
+    }
+
+    [Fact]
     public void InvalidUtf16IsRejected()
     {
         using var ms = new MemoryStream();
