@@ -1,31 +1,13 @@
 # Architecture
 
-## Purpose
+`Trysac.ZeroAllocCsv` has five public types: `CsvReader`, `CsvRow`, `CsvWriter`, `CsvOptions` and `CsvFormatException`.
 
-`Trysac.ZeroAllocCsv` is a small, dependency-free .NET library: CSV reader and writer for .NET over Span and pipelines, following RFC 4180, with no heap allocation per row and typed access
+- `CsvReader` reads a UTF-8 stream into a byte buffer of `BufferSize + 4` bytes. Each rune is decoded with `Rune.DecodeFromUtf8`, which reports the byte offset of invalid input. Incomplete trailing bytes (fewer than 4) are moved to the front before the next read, so a character cut by the buffer is handled.
+- A state machine (field start, unquoted, quoted, after quote) writes the unescaped text of a row into one reused `char[]`. Field boundaries go into a reused `int[]` of offsets, so a field is a slice of the char buffer.
+- `CsvRow` is a `ref struct` over those arrays. `Get<T>` calls `T.TryParse` with the invariant culture. Floating point types and `decimal` use `NumberStyles.Float` explicitly, because the default style accepts thousands separators.
+- `CsvWriter` buffers 4096 chars and encodes them with a stateful UTF-8 encoder, so a surrogate pair may be split between two flushes. Invalid UTF-16 throws.
+- `CsvOptions` holds the settings and the limits, validated when a reader or writer is created. `CsvFormatException` is the only error type.
 
-## Shape
+Line ends: `\r\n`, `\n` and `\r` end a row outside quotes. After `\r` the reader skips one following `\n`, so no lookahead across buffers is needed.
 
-```text
-caller code --> namespace Trysac.ZeroAllocCsv (src/)
-                    |
-                    +-- static classes with pure functions; no I/O, no global mutable state
-                    +-- internal helpers (optional)
-```
-
-- **Public API**: every `public` type and member of the assembly. `internal` types may change
-  without a major version.
-- **Errors**: invalid input throws an `ArgumentException` subclass of the library (such as
-  `BlankInputException`) documented with `<exception>`; null arguments throw
-  `ArgumentNullException`. The library never writes to the console or exits.
-- **Side effects**: none. If a feature needs I/O, accept a `Stream`, a `TextReader` or a small
-  interface instead of opening resources, and record the choice in an ADR.
-
-## Quality contract
-
-`scripts/Check/` is the single definition of the gates; `fabrica.json` tells the factory and CI how
-to run it. See [TESTING.md](TESTING.md).
-
-## Decisions
-
-Architecture decisions are recorded in [decisions/](decisions/) as numbered ADRs.
+Limits: field length, fields per row, row length and buffer size are checked; exceeding them throws `CsvFormatException`. Nothing is cached between readers.

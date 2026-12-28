@@ -1,49 +1,60 @@
 # zero-alloc-csv
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/Trysac/u611-zero-alloc-csv/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/u611-zero-alloc-csv/actions/workflows/ci.yml)
+CSV reader and writer for .NET over Span, following RFC 4180, with no heap allocation per row and typed access. Namespace: `Trysac.ZeroAllocCsv`. It uses only the .NET base class library.
 
-CSV reader and writer for .NET over Span and pipelines, following RFC 4180, with no heap allocation per row and typed access
-
-## Problem
-
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
+Reading a large CSV file with strings creates millions of objects that live for one row. This library gives each field as a `ReadOnlySpan<char>` over a reused buffer and converts it to a number with no intermediate string.
 
 ## Install
 
-NuGet package `Trysac.ZeroAllocCsv`. Until it is published to nuget.org, build it from a release
-tag with `dotnet pack src/Library.csproj`, then reference the package:
+The package is not published. Install from the repository:
 
-```xml
-<PackageReference Include="Trysac.ZeroAllocCsv" Version="0.1.0" />
 ```
-
-Requires .NET 10 or newer. No dependencies outside the base class library.
+git clone https://github.com/Trysac/u611-zero-alloc-csv
+dotnet add <your project> reference u611-zero-alloc-csv/src/Library.csproj
+```
 
 ## Usage
 
 ```csharp
 using Trysac.ZeroAllocCsv;
 
-// Normalize trims surrounding whitespace and lower-cases the text.
-var name = Text.Normalize("  Hello World "); // "hello world"
-
-// Blank input is rejected explicitly instead of returning an empty string.
-Text.Normalize("   "); // throws BlankInputException ("input is blank")
+using var reader = CsvReader.FromString("name,age\nAda,36\nGrace,45\n");
+var total = 0;
+while (reader.Read())
+{
+    total += reader.Current.Get<int>("age");
+}
+Console.WriteLine(total); // 81
 ```
 
-## Documentation
+## Public API
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+- `CsvReader(Stream, CsvOptions? = null, bool leaveOpen = false)` and `CsvReader.FromString(string, CsvOptions?)`: forward-only reader of UTF-8 input; a byte order mark is skipped. `Read()` advances, `Current` returns the `CsvRow`, `Headers` and `RowNumber` describe the input.
+- `CsvRow` (a `ref struct`): `FieldCount`, `RowNumber`, `row[int]` and `row[string]` return the unescaped text as a span, and `Get<T>(int)` / `Get<T>(string)` parse any `ISpanParsable<T>` in the invariant culture. Fields are valid only until the next `Read()`.
+- `CsvWriter(Stream, CsvOptions? = null, bool leaveOpen = false)`: `WriteField(ReadOnlySpan<char>)`, `EndRow()`, `WriteRow(ReadOnlySpan<string>)`, `Flush()`. A field is quoted only when it contains the delimiter, a quote or a line end; rows end with CRLF.
+- `CsvOptions`: `Delimiter` (default `,`), `HasHeader` (true), `SkipEmptyLines` (false), `AllowRagged` (false), `EscapeFormulas` (false), `MaxFieldLength` (1,048,576), `MaxFieldsPerRow` (16,384), `MaxRowLength` (16,777,216), `BufferSize` (4096, from 1 to 16,777,216).
+- `CsvFormatException`: the only error type. It carries a stable `Code` (for example `unclosed_quote`, `field_too_long`, `invalid_value`, `duplicate_header`, `field_count_mismatch`), `Row`, `Column` (1-based field number), `ColumnName` and `ByteOffset` (UTF-8 errors, otherwise -1).
+
+Floating point types and `decimal` are parsed with `NumberStyles.Float`, so `1,5` as `double` throws `CsvFormatException` with the column name.
+
+A quote inside an unquoted field is kept literally.
+
+## Formula injection
+
+A spreadsheet runs a cell that starts with `=`, `+`, `-` or `@` as a formula, so untrusted text exported to CSV can run commands or leak data when the file is opened. With `EscapeFormulas = true` the writer puts `'` before such a field. It is off by default because it changes the data (a negative number becomes text). Enable it when exporting text you do not control. See [docs/SECURITY.md](docs/SECURITY.md).
+
+## Limits
+
+Field length, fields per row, row length and buffer size are limited by `CsvOptions`; a larger input throws `CsvFormatException`.
 
 ## How to verify
 
-Run `make ci` from the repository root. It runs the same gate as the factory and CI, and it must pass before a pull request.
+```
+dotnet restore Library.sln --locked-mode
+dotnet test Library.sln
+dotnet run --project scripts/Check --
+```
 
-## License
+## Security
 
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+See [docs/SECURITY.md](docs/SECURITY.md).
